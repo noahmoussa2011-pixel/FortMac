@@ -1,0 +1,18 @@
+# Build & packaging outputs
+build/
+.build/
+.swiftpm/
+dist/
+DerivedData/
+
+# Binaries, bundles, and user-supplied IPAs (never commit)
+*.ipa
+*.app/
+*.dylib
+
+# Runtime telemetry logs
+*.jsonl
+
+# macOS / Xcode noise
+.DS_Store
+*.xcuserdata/

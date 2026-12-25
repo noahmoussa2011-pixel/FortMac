@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "description": "Declarative anchor-based fallback patch recipes for FortMac. Primary fixes use runtime interposition in BootShim.dylib; recipes here are only applied if an exact unique match (expectedMatches == 1) is verified.",
+  "recipes": [
+    {
+      "id": "ue-os-proc-available-memory-guard",
+      "subsystem": "memory",
+      "description": "Fallback signature check for Unreal Engine referencing os_proc_available_memory when Catalyst returns 0.",
+      "anchorType": "cstring",
+      "anchor": "os_proc_available_memory",
+      "expectedMatches": 1,
+      "preferredStrategy": "interpose",
+      "enabledByDefault": false
+    },
+    {
+      "id": "ios-platform-gate-probe",
+      "subsystem": "platform",
+      "description": "Diagnostic anchor for macOS/Catalyst platform check strings used to log whether binary checks isiOSAppOnMac/isMacCatalystApp.",
+      "anchorType": "cstring",
+      "anchor": "isMacCatalystApp",
+      "expectedMatches": 1,
+      "preferredStrategy": "swizzle",
+      "enabledByDefault": false
+    }
+  ]
+}

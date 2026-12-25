@@ -1,0 +1,40 @@
+name: FortMac Apple Silicon CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  macos-arm64:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Runner environment
+        run: |
+          uname -m
+          sw_vers
+          swift --version
+          clang --version
+
+      - name: Build Swift targets
+        run: swift build
+
+      - name: Run RuntimeCore unit tests
+        run: swift test
+
+      - name: Verify BootShim & DummyCatalystApp harness (arm64)
+        run: make harness-verify
+
+      - name: Build & verify InputBridge (arm64 + host tests)
+        run: make input-shim && make input-test
+
+      - name: Upload JSONL telemetry logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fortmac-telemetry-logs
+          path: build/*.jsonl
+          if-no-files-found: warn
