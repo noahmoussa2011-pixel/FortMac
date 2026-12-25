@@ -93,11 +93,15 @@ public enum IPAPipeline {
         ipaURL: URL,
         outputAppURL: URL,
         shimURL: URL?,
+        extraShimURLs: [URL] = [],
         recipesURL: URL? = nil,
         skipCodesign: Bool = false
     ) throws -> FortMacManifest {
-        if let shimURL = shimURL, !fm.fileExists(atPath: shimURL.path) {
-            throw PipelineError.missingShim(path: shimURL.path)
+        let allShims = ([shimURL].compactMap { $0 }) + extraShimURLs
+        for shim in allShims {
+            if !fm.fileExists(atPath: shim.path) {
+                throw PipelineError.missingShim(path: shim.path)
+            }
         }
 
         let stagingRoot = fm.temporaryDirectory.appendingPathComponent("FortMac-repack-\(UUID().uuidString)")
@@ -134,24 +138,37 @@ public enum IPAPipeline {
             recipeReports = RecipeEngine.evaluate(book: book, binaryData: execData)
         }
 
-        // Ensure Frameworks dir and inject BootShim if provided
+        // Ensure Frameworks dir and inject all requested shims.
+        // If Mach-O header padding runs out, stage the dylib and record it for DYLD_INSERT_LIBRARIES fallback.
         let frameworksDir = stagedApp.appendingPathComponent("Frameworks")
-        var shimInjected = false
-        var injectedShimName: String?
-        if let shimURL = shimURL {
+        var injectedShims: [String] = []
+        var fallbackDyldShims: [String] = []
+        var rpathEnsured = false
+
+        if !allShims.isEmpty {
             try fm.createDirectory(at: frameworksDir, withIntermediateDirectories: true)
-            let destShim = frameworksDir.appendingPathComponent(shimURL.lastPathComponent)
+        }
+        for shim in allShims {
+            let destShim = frameworksDir.appendingPathComponent(shim.lastPathComponent)
             if fm.fileExists(atPath: destShim.path) {
                 try fm.removeItem(at: destShim)
             }
-            try fm.copyItem(at: shimURL, to: destShim)
+            try fm.copyItem(at: shim, to: destShim)
 
-            let loadPath = "@rpath/\(shimURL.lastPathComponent)"
-            try MachOInspector.injectRPath(data: &execData, rpath: "@executable_path/Frameworks")
-            try MachOInspector.injectLoadDylib(data: &execData, dylibPath: loadPath)
-            shimInjected = true
-            injectedShimName = loadPath
+            let loadPath = "@rpath/\(shim.lastPathComponent)"
+            do {
+                if !rpathEnsured {
+                    try MachOInspector.injectRPath(data: &execData, rpath: "@executable_path/Frameworks")
+                    rpathEnsured = true
+                }
+                try MachOInspector.injectLoadDylib(data: &execData, dylibPath: loadPath)
+                injectedShims.append(loadPath)
+            } catch MachOError.insufficientHeaderPadding {
+                fallbackDyldShims.append("Frameworks/\(shim.lastPathComponent)")
+            }
         }
+        let shimInjected = !injectedShims.isEmpty
+        let injectedShimName = injectedShims.first
 
         try execData.write(to: execURL, options: .atomic)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: execURL.path)
@@ -183,19 +200,31 @@ public enum IPAPipeline {
             try? fm.removeItem(at: mobileProv)
         }
 
+        // Package into macOS iOS-on-Mac Wrapper/<AppName>.app layout + WrappedBundle symlink
+        let wrapperRoot = stagingRoot.appendingPathComponent("OutputWrapper")
+        let wrapperDir = wrapperRoot.appendingPathComponent("Wrapper")
+        try fm.createDirectory(at: wrapperDir, withIntermediateDirectories: true)
+        let innerAppURL = wrapperDir.appendingPathComponent(stagedApp.lastPathComponent)
+        try fm.moveItem(at: stagedApp, to: innerAppURL)
+        let wrappedSymlink = wrapperRoot.appendingPathComponent("WrappedBundle")
+        try fm.createSymbolicLink(
+            atPath: wrappedSymlink.path,
+            withDestinationPath: "Wrapper/\(stagedApp.lastPathComponent)"
+        )
+
         // Inside-out ad-hoc signing (SIP enabled)
         let entitlementsURL = stagingRoot.appendingPathComponent("fortmac-entitlements.plist")
         let entitlementsData = try PlistSanitizer.sanitizedAdHocEntitlements()
         try entitlementsData.write(to: entitlementsURL)
 
         if !skipCodesign {
-            for dylib in discoverEmbeddedMachOBinaries(in: stagedApp) {
+            for dylib in discoverEmbeddedMachOBinaries(in: innerAppURL) {
                 try runProcess("/usr/bin/codesign", ["--force", "--sign", "-", dylib.path])
             }
             try runProcess("/usr/bin/codesign", [
                 "--force", "--sign", "-",
                 "--entitlements", entitlementsURL.path,
-                stagedApp.path
+                innerAppURL.path
             ])
         }
 
@@ -210,6 +239,8 @@ public enum IPAPipeline {
             platformRewrittenCount: totalRewrites,
             shimInjected: shimInjected,
             shimPath: injectedShimName,
+            injectedShims: injectedShims,
+            fallbackDyldShims: fallbackDyldShims,
             signingMode: skipCodesign ? "skipped" : "ad-hoc-sip-enabled",
             recipeReports: recipeReports
         )
@@ -220,7 +251,7 @@ public enum IPAPipeline {
         if fm.fileExists(atPath: outputAppURL.path) {
             try fm.removeItem(at: outputAppURL)
         }
-        try fm.moveItem(at: stagedApp, to: outputAppURL)
+        try fm.moveItem(at: wrapperRoot, to: outputAppURL)
 
         let manifestURL = outputAppURL.deletingLastPathComponent().appendingPathComponent("\(outputAppURL.deletingPathExtension().lastPathComponent).fortmac-manifest.json")
         let encoder = JSONEncoder()

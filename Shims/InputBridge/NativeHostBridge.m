@@ -85,6 +85,8 @@ typedef struct FM_CGAPI {
 static FM_CGAPI gCG;
 static CFMachPortRef gEventTap = NULL;
 static FortMacInputStateMachine *gActiveSM = NULL;
+static FortMacInputConfig gWindowConfig;
+static bool gHasWindowConfig = false;
 static bool gCursorHidden = false;
 
 static void LoadCoreGraphicsAPI(void) {
@@ -287,6 +289,10 @@ static void ApplyWindowStyleConfig(id nsApp, const FortMacInputConfig *cfg) {
 
 void FortMacNativeBridgeConfigureWindow(FortMacInputStateMachine *sm, const FortMacInputConfig *cfg) {
     gActiveSM = sm;
+    if (cfg) {
+        gWindowConfig = *cfg;
+        gHasWindowConfig = true;
+    }
 
     Class nsAppCls = NSClassFromString(@"NSApplication");
     id nsApp = nil;
@@ -316,9 +322,41 @@ void FortMacNativeBridgeConfigureWindow(FortMacInputStateMachine *sm, const Fort
             FortMacInputStateMachineHandleFocusChanged(gActiveSM, true);
         }
     }];
+    [nc addObserverForName:@"NSApplicationDidFinishLaunchingNotification"
+                    object:nil
+                     queue:nil
+                usingBlock:^(NSNotification *note) {
+        (void)note;
+        if (gHasWindowConfig) {
+            Class appCls = NSClassFromString(@"NSApplication");
+            id app = (appCls && [appCls respondsToSelector:NSSelectorFromString(@"sharedApplication")])
+                ? ((id (*)(id, SEL))objc_msgSend)(appCls, NSSelectorFromString(@"sharedApplication"))
+                : nil;
+            if (app) {
+                ApplyWindowStyleConfig(app, &gWindowConfig);
+                FortMacInputLogEvent("window_style_applied", "NSApplicationDidFinishLaunchingNotification");
+            }
+        }
+    }];
+    [nc addObserverForName:@"NSWindowDidBecomeMainNotification"
+                    object:nil
+                     queue:nil
+                usingBlock:^(NSNotification *note) {
+        (void)note;
+        if (gHasWindowConfig) {
+            Class appCls = NSClassFromString(@"NSApplication");
+            id app = (appCls && [appCls respondsToSelector:NSSelectorFromString(@"sharedApplication")])
+                ? ((id (*)(id, SEL))objc_msgSend)(appCls, NSSelectorFromString(@"sharedApplication"))
+                : nil;
+            if (app) {
+                ApplyWindowStyleConfig(app, &gWindowConfig);
+                FortMacInputLogEvent("window_style_applied", "NSWindowDidBecomeMainNotification");
+            }
+        }
+    }];
 
-    if (nsApp) {
-        ApplyWindowStyleConfig(nsApp, cfg);
+    if (nsApp && gHasWindowConfig) {
+        ApplyWindowStyleConfig(nsApp, &gWindowConfig);
     }
 
     char detail[160];

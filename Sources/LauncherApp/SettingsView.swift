@@ -160,7 +160,7 @@ struct SettingsView: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     HStack(spacing: 6) {
-                        ForEach([53, 48, 46, 34], id: \.self) { code in
+                        ForEach(viewModel.profile.menuToggleKeyCodes, id: \.self) { code in
                             Text("\(InputProfile.keyLabel(for: code)) (\(code))")
                                 .font(.system(.caption, design: .monospaced))
                                 .padding(.horizontal, 8)

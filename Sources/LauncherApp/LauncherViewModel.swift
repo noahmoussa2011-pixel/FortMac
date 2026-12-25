@@ -17,6 +17,7 @@ final class LauncherViewModel: ObservableObject {
     @Published var isRunning: Bool = false
     @Published var isReadyToLaunch: Bool = false
     @Published var repackedAppURL: URL?
+    @Published var fallbackDyldShims: [String] = []
     @Published var logs: [String] = []
     @Published var errorMessage: String?
     @Published var launchMessage: String?
@@ -83,6 +84,7 @@ final class LauncherViewModel: ObservableObject {
         isRunning = false
         isReadyToLaunch = false
         repackedAppURL = nil
+        fallbackDyldShims = []
         errorMessage = nil
         launchMessage = nil
         if !keepIPA {
@@ -122,82 +124,60 @@ final class LauncherViewModel: ObservableObject {
 
         Task {
             do {
-                // Step 1: Inspect
+                // Step 1: Validate selected .ipa path/extension (single unzip happens in repack below)
                 stepStates[0] = .active
-                appendLog("[inspect] Inspecting \(ipaURL.lastPathComponent)…")
-                let report = try await Task.detached(priority: .userInitiated) {
-                    try IPAPipeline.inspect(ipaURL: ipaURL)
-                }.value
-
-                if !report.encryptedBinaries.isEmpty {
-                    let list = report.encryptedBinaries.joined(separator: ", ")
-                    throw PipelineError.encryptedBinary(path: list, cryptID: report.machO.cryptID ?? 1)
+                appendLog("[inspect] Checking \(ipaURL.lastPathComponent)…")
+                guard FileManager.default.fileExists(atPath: ipaURL.path) else {
+                    throw PipelineError.missingPayloadApp
                 }
-
-                ipaSummary = "\(report.bundleID) · v\(report.bundleVersion) · cryptid=0"
+                guard ipaURL.pathExtension.lowercased() == "ipa" else {
+                    throw PipelineError.missingPayloadApp
+                }
                 stepStates[0] = .done
-                appendLog("[inspect] Verified arm64 decrypted binary (\(report.frameworksChecked) frameworks checked)")
+                appendLog("[inspect] Local .ipa validated (decryption check runs inside single-pass repack)")
 
-                // Step 2: Repack
+                // Step 2 & 3: Single-pass Repack + Inject BootShim & InputBridge (with DYLD_INSERT_LIBRARIES fallback)
                 stepStates[1] = .active
-                appendLog("[repack] Rewriting LC_BUILD_VERSION → macCatalyst (6) and adapting Info.plist…")
+                appendLog("[repack] Unzipping once, rewriting LC_BUILD_VERSION → macCatalyst (6), and building Wrapper/*.app…")
 
+                let extraShims = inputShimURL.map { [$0] } ?? []
                 let manifest = try await Task.detached(priority: .userInitiated) {
                     try IPAPipeline.repack(
                         ipaURL: ipaURL,
                         outputAppURL: outputAppURL,
                         shimURL: bootShimURL,
+                        extraShimURLs: extraShims,
                         recipesURL: recipesURL,
                         skipCodesign: false
                     )
                 }.value
+
+                ipaSummary = "\(manifest.bundleID) · v\(manifest.bundleVersion) · cryptid=0"
                 stepStates[1] = .done
                 appendLog("[repack] Rewrote \(manifest.platformRewrittenCount) Mach-O platform header(s)")
 
-                // Step 3: Inject Shims (BootShim injected via repack; bundle InputBridge if present)
                 stepStates[2] = .active
-                var copiedInputBridge = false
-                if let inputShimURL = inputShimURL {
-                    try await Task.detached(priority: .userInitiated) {
-                        let fm = FileManager.default
-                        let fwDir = outputAppURL.appendingPathComponent("Frameworks", isDirectory: true)
-                        try fm.createDirectory(at: fwDir, withIntermediateDirectories: true)
-                        let dest = fwDir.appendingPathComponent(inputShimURL.lastPathComponent)
-                        if fm.fileExists(atPath: dest.path) {
-                            try fm.removeItem(at: dest)
-                        }
-                        try fm.copyItem(at: inputShimURL, to: dest)
-                        copiedInputBridge = true
-                    }.value
+                fallbackDyldShims = manifest.fallbackDyldShims
+                if !manifest.injectedShims.isEmpty {
+                    appendLog("[inject] LC_LOAD_DYLIB injected: \(manifest.injectedShims.joined(separator: ", "))")
+                }
+                if !manifest.fallbackDyldShims.isEmpty {
+                    appendLog("[inject] Header padding full — DYLD_INSERT_LIBRARIES fallback for: \(manifest.fallbackDyldShims.joined(separator: ", "))")
+                }
+                if manifest.injectedShims.isEmpty && manifest.fallbackDyldShims.isEmpty {
+                    appendLog("[inject] No shim dylibs found to inject")
                 }
                 stepStates[2] = .done
-                let shimSummary = manifest.shimInjected
-                    ? (copiedInputBridge ? "BootShim injected + InputBridge staged" : "BootShim injected")
-                    : "No BootShim resource found"
-                appendLog("[inject] \(shimSummary)")
 
-                // Step 4: Sign & Verify
+                // Step 4: Verify ad-hoc signature on WrappedBundle
                 stepStates[3] = .active
-                appendLog("[sign] Ad-hoc signing (SIP enabled) and verifying bundle…")
+                appendLog("[sign] Verifying inside-out ad-hoc signature (SIP enabled)…")
+                let wrappedBundleURL = outputAppURL.appendingPathComponent("WrappedBundle")
                 try await Task.detached(priority: .userInitiated) {
-                    let fm = FileManager.default
-                    let inputDest = outputAppURL.appendingPathComponent("Frameworks/InputBridge.dylib")
-                    if fm.fileExists(atPath: inputDest.path) {
-                        try IPAPipeline.runProcess("/usr/bin/codesign", ["--force", "--sign", "-", inputDest.path])
-                        let entURL = fm.temporaryDirectory.appendingPathComponent("fortmac-ent-\(UUID().uuidString).plist")
-                        defer { try? fm.removeItem(at: entURL) }
-                        let entData = try PlistSanitizer.sanitizedAdHocEntitlements()
-                        try entData.write(to: entURL)
-                        try IPAPipeline.runProcess("/usr/bin/codesign", [
-                            "--force", "--sign", "-",
-                            "--entitlements", entURL.path,
-                            outputAppURL.path
-                        ])
-                    }
-                    try IPAPipeline.runProcess("/usr/bin/codesign", ["--verify", "--deep", "--strict", outputAppURL.path])
+                    try IPAPipeline.runProcess("/usr/bin/codesign", ["--verify", "--deep", "--strict", wrappedBundleURL.path])
                 }.value
                 stepStates[3] = .done
-                appendLog("[sign] codesign --verify --deep --strict OK (ad-hoc, SIP enabled)")
+                appendLog("[sign] codesign --verify --deep --strict OK (Wrapper/*.app, SIP enabled)")
 
                 repackedAppURL = outputAppURL
                 isReadyToLaunch = true
@@ -224,22 +204,46 @@ final class LauncherViewModel: ObservableObject {
         }
     }
 
+    func openLogsFolder() {
+        let dir = InputProfile.logsDirectory
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(dir)
+    }
+
     func launchApp() {
         guard let appURL = repackedAppURL else { return }
         saveProfile()
 
-        let config = NSWorkspace.OpenConfiguration()
-        config.environment = [
-            "FORTMAC_INPUT_CONFIG": InputProfile.userProfileURL.path
+        let logsDir = InputProfile.logsDirectory
+        try? FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
+        let bootLog = logsDir.appendingPathComponent("boot-telemetry.jsonl")
+        let inputLog = logsDir.appendingPathComponent("input-telemetry.jsonl")
+
+        var env: [String: String] = [
+            "FORTMAC_INPUT_CONFIG": InputProfile.userProfileURL.path,
+            "FORTMAC_TELEMETRY_LOG": bootLog.path,
+            "FORTMAC_INPUT_TELEMETRY_LOG": inputLog.path
         ]
-        NSWorkspace.shared.openApplication(at: appURL, configuration: config) { [weak self] _, error in
+
+        if !fallbackDyldShims.isEmpty {
+            let wrappedBase = appURL.appendingPathComponent("WrappedBundle")
+            let insertPaths = fallbackDyldShims.map { wrappedBase.appendingPathComponent($0).path }
+            env["DYLD_INSERT_LIBRARIES"] = insertPaths.joined(separator: ":")
+        }
+
+        let launchTarget = appURL.appendingPathComponent("WrappedBundle")
+        let resolvedTarget = FileManager.default.fileExists(atPath: launchTarget.path) ? launchTarget : appURL
+
+        let config = NSWorkspace.OpenConfiguration()
+        config.environment = env
+        NSWorkspace.shared.openApplication(at: resolvedTarget, configuration: config) { [weak self] _, error in
             Task { @MainActor in
                 if let error = error {
                     self?.errorMessage = "Launch failed: \(error.localizedDescription)"
                     self?.appendLog("[error] Launch failed: \(error.localizedDescription)")
                 } else {
-                    self?.launchMessage = "Launched \(appURL.lastPathComponent) with active input profile."
-                    self?.appendLog("[launch] Opened \(appURL.path)")
+                    self?.launchMessage = "Launched \(appURL.lastPathComponent). Telemetry logs: ~/Library/Application Support/FortMac/Logs/"
+                    self?.appendLog("[launch] Opened \(resolvedTarget.path)")
                 }
             }
         }

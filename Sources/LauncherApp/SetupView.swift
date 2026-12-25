@@ -256,6 +256,11 @@ struct SetupView: View {
             .foregroundStyle(.secondary)
             .disabled(viewModel.isRunning)
 
+            Button("Open Logs Folder") {
+                viewModel.openLogsFolder()
+            }
+            .buttonStyle(.bordered)
+
             Spacer()
 
             Button("Launch Fortnite") {

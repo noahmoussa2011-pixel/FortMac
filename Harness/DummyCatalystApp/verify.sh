@@ -60,7 +60,8 @@ rm -rf "$REPACK_APP"
 mkdir -p "$(dirname "$REPACK_APP")"
 "$CLI" repack "$IPA" --out "$REPACK_APP" --shim "$SHIM" --recipes "$RECIPES"
 
-REPACK_BIN="$REPACK_APP/DummyCatalystApp"
+REPACK_INNER="$REPACK_APP/WrappedBundle"
+REPACK_BIN="$REPACK_INNER/DummyCatalystApp"
 [[ -f "$REPACK_BIN" ]] || fail "Repacked executable missing at $REPACK_BIN"
 
 echo "==> Verifying Mach-O load commands & signature"
@@ -70,8 +71,8 @@ otool -l "$REPACK_BIN" | grep -A 3 "LC_RPATH" | grep -q "@executable_path/Framew
     || fail "Repacked binary is missing LC_RPATH @executable_path/Frameworks"
 otool -L "$REPACK_BIN" | grep -q "@rpath/BootShim.dylib" \
     || fail "Repacked binary does not link @rpath/BootShim.dylib"
-codesign --verify --deep --strict "$REPACK_APP"
-echo "    Repacked Mach-O + codesign --verify --deep --strict [OK]"
+codesign --verify --deep --strict "$REPACK_INNER"
+echo "    Repacked Wrapper/*.app Mach-O + codesign --verify --deep --strict [OK]"
 
 ARCH="$(uname -m)"
 if [[ "$ARCH" != "arm64" ]]; then

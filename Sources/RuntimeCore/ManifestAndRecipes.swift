@@ -37,6 +37,8 @@ public struct FortMacManifest: Codable, Equatable {
     public let platformRewrittenCount: Int
     public let shimInjected: Bool
     public let shimPath: String?
+    public let injectedShims: [String]
+    public let fallbackDyldShims: [String]
     public let signingMode: String
     public let recipeReports: [RecipeMatchReport]
 }

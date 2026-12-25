@@ -100,7 +100,7 @@ struct ContentView: View {
         HStack {
             Text("Local user-supplied .ipa only · No Epic assets redistributed")
             Spacer()
-            Text("FortMac v0.1")
+            Text("FortMac v0.1.1-alpha")
                 .font(.system(.caption, design: .monospaced))
         }
         .font(.caption)

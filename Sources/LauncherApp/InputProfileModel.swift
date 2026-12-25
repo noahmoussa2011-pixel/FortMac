@@ -57,6 +57,10 @@ struct InputProfile: Codable, Equatable {
         return base.appendingPathComponent("FortMac", isDirectory: true)
     }
 
+    static var logsDirectory: URL {
+        appSupportDirectory.appendingPathComponent("Logs", isDirectory: true)
+    }
+
     static var userProfileURL: URL {
         appSupportDirectory.appendingPathComponent("input-profile.json")
     }
