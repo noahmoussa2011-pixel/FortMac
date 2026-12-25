@@ -31,6 +31,16 @@ jobs:
       - name: Build & verify InputBridge (arm64 + host tests)
         run: make input-shim && make input-test
 
+      - name: Package FortMac.app and FortMac.dmg
+        run: make dmg
+
+      - name: Upload FortMac.dmg artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FortMac-dmg
+          path: build/FortMac.dmg
+          if-no-files-found: error
+
       - name: Upload JSONL telemetry logs
         uses: actions/upload-artifact@v4
         if: always()

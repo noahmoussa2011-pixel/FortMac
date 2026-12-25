@@ -11,7 +11,7 @@ SHIM_SRC := Shims/BootShim/BootShim.m
 # (AVFAudio / AudioToolbox / Security / Foundation / CoreFoundation).
 SHIM_FRAMEWORKS := -framework Foundation -framework CoreFoundation -framework AudioToolbox -framework Security -framework AVFAudio
 
-.PHONY: all build test shim shim-host input-shim input-shim-host input-test harness harness-verify harness-host clean
+.PHONY: all build test shim shim-host input-shim input-shim-host input-test harness harness-verify harness-host dmg clean
 
 all: build shim
 
@@ -184,6 +184,10 @@ harness-host: shim-host $(HARNESS_SRC) $(HARNESS_PLIST)
 	done
 	@echo "PASS: all telemetry stages verified in $(HARNESS_HOST_LOG)"
 	@cat $(HARNESS_HOST_LOG)
+
+dmg: shim input-shim
+	$(SWIFT) build -c release --product FortMac
+	@bash Scripts/package-dmg.sh
 
 clean:
 	rm -rf .build $(BUILD_DIR)

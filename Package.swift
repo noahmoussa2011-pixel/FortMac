@@ -8,7 +8,8 @@ let package = Package(
     ],
     products: [
         .library(name: "RuntimeCore", targets: ["RuntimeCore"]),
-        .executable(name: "runtime-cli", targets: ["runtime-cli"])
+        .executable(name: "runtime-cli", targets: ["runtime-cli"]),
+        .executable(name: "FortMac", targets: ["FortMac"])
     ],
     targets: [
         .target(
@@ -19,6 +20,11 @@ let package = Package(
             name: "runtime-cli",
             dependencies: ["RuntimeCore"],
             path: "Sources/runtime-cli"
+        ),
+        .executableTarget(
+            name: "FortMac",
+            dependencies: ["RuntimeCore"],
+            path: "Sources/LauncherApp"
         ),
         .testTarget(
             name: "RuntimeCoreTests",

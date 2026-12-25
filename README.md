@@ -71,6 +71,19 @@ make input-shim
 make input-test
 ```
 
+## Milestone 3 (`FortMac.app` & `FortMac.dmg`)
+Native SwiftUI macOS launcher (`Sources/LauncherApp/`) wired directly to `RuntimeCore` and `Config/default-input-profile.json`:
+- Drag-and-drop decrypted `.ipa` zone + 4-step pipeline (`Inspect` → `Repack` → `Inject Shims` → `Sign`) + `Launch Fortnite`.
+- Compact **Settings** tab for sensitivity, raw 1:1 mouse, edit-on-release, touch HUD suppression, notch mode, 60/120 Hz, and click-to-rebind PC keys.
+- `Scripts/package-dmg.sh` bundles `BootShim.dylib`, `InputBridge.dylib`, `recipes.v1.json`, and `default-input-profile.json` inside `FortMac.app`, ad-hoc signs it, and produces `build/FortMac.dmg` via `hdiutil create`.
+
+```bash
+# Build release FortMac.app and package build/FortMac.dmg
+make dmg
+```
+
+Every push to `main` builds and uploads **`FortMac-dmg`** (`build/FortMac.dmg`) alongside **`fortmac-telemetry-logs`** on GitHub Actions (`macos-15` / `arm64`).
+
 ## Milestone 1 Status
 - [x] SwiftPM + CLT-only build system
 - [x] `RuntimeCore` Mach-O inspector & `LC_BUILD_VERSION` → `MACCATALYST` rewriter
@@ -78,4 +91,4 @@ make input-test
 - [x] Inside-out ad-hoc signing (`codesign --force --sign -`, SIP stays enabled)
 - [x] `BootShim.dylib` (`arm64`): boot-stage telemetry, `exit`/`_exit`/`abort` backtrace trap, `os_proc_available_memory` interpose, `AVAudioSession` 48 kHz deadlock guard, Keychain/App Group container redirection
 - [x] Milestone 2: `InputBridge.dylib` (raw 1:1 mouse lock, menu-aware cursor state machine, PC keybinds, edit-on-release, touch HUD suppression, borderless fullscreen/notch window config)
-- [ ] Milestone 3: Lightweight SwiftUI Launcher UI + Day-1 crash bundle exporter
+- [x] Milestone 3: Lightweight SwiftUI `FortMac.app` launcher + `FortMac.dmg` CI packaging
