@@ -82,7 +82,24 @@ Native SwiftUI macOS launcher (`Sources/LauncherApp/`) wired directly to `Runtim
 make dmg
 ```
 
-Every push to `main` builds and uploads **`FortMac-dmg`** (`build/FortMac.dmg`) alongside **`fortmac-telemetry-logs`** on GitHub Actions (`macos-15` / `arm64`).
+Every push to `main` builds and uploads **`FortMac-dmg`** (`build/FortMac.dmg`) alongside **`fortmac-telemetry-logs`** on GitHub Actions (`macos-26` / `arm64`).
+
+## Testing & Reporting Issues
+### Download `FortMac.dmg`
+1. Open the repo's **Actions** tab and click the latest green **FortMac Apple Silicon CI** run.
+2. Under **Artifacts**, download **`FortMac-dmg`**, unzip it, open `FortMac.dmg`, and drag **FortMac.app** into **Applications**.
+3. If macOS Gatekeeper warns about the ad-hoc signature, right-click **FortMac.app** → **Open**.
+
+**Requirements:** Apple Silicon Mac (`M1`–`M5`), macOS 14+, **SIP stays enabled**, and your own decrypted `.ipa` (`cryptid == 0`).
+
+### What to Send Back If You Hit an Issue
+Please open a GitHub Issue and attach:
+- **Machine & macOS info:** Mac model/chip (`M1`–`M5`), RAM, and macOS version (or output of `runtime-cli diag`).
+- **Boot telemetry JSONL** (set `FORTMAC_TELEMETRY_LOG=/tmp/fortmac-boot.jsonl` when launching): captures `dyld_init`, `audio_guard`, `objc_ready`, `memory_interpose`, `container_redirect`, and `exit_trap` backtraces.
+- **Input/window telemetry JSONL** (set `FORTMAC_INPUT_TELEMETRY_LOG=/tmp/fortmac-input.jsonl`): captures `input_bridge_init`, `input_profile_loaded`, `input_kbm_probe`, `window_bridge_ready`, and `input_tap_permission_needed`.
+- **Audio isolation check:** note whether launching with `FORTMAC_NO_AUDIO=1` gets further during boot.
+
+> **Never upload** `.ipa` files, game binaries, encryption keys, or account tokens to GitHub Issues.
 
 ## Milestone 1 Status
 - [x] SwiftPM + CLT-only build system

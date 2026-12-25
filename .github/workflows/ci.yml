@@ -8,11 +8,7 @@ on:
 
 jobs:
   macos-arm64:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-15]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
 
@@ -41,7 +37,7 @@ jobs:
       - name: Upload FortMac.dmg artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FortMac-dmg-${{ matrix.os }}
+          name: FortMac-dmg
           path: build/FortMac.dmg
           if-no-files-found: error
 
@@ -49,6 +45,6 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: fortmac-telemetry-logs-${{ matrix.os }}
+          name: fortmac-telemetry-logs
           path: build/*.jsonl
           if-no-files-found: warn
